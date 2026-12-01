@@ -103,7 +103,8 @@ lists everything, including the default flags, which are Ferrum's.
 - `QUEUED`: how many connections wait for a free slot, 10 by default. Past that they get `429`.
 - `TIMEOUT`: a session timeout in milliseconds for every connection. There is none by default.
 - `EXTERNAL`: the public URL when the container sits behind a proxy, so the WebSocket address it hands out is
-  reachable.
+  reachable. Ferrum verifies the certificate of an `https` or `wss` address. If the proxy uses a self-signed one, pass
+  `ssl_context:` to `Ferrum::Browser.new`, see [customization](/docs/ferrum/customization).
 - `PORT` and `HOST`: where it listens, `0.0.0.0:3000` by default.
 
 ### Files
@@ -247,13 +248,13 @@ couldn't kill it:
 browser = Ferrum::Browser.new(ws_url: "ws://chrome:3000/")
 ```
 
-`#quit` closes the connection and nothing more. Whether the remote browser then shuts down is up to that service —
-most reclaim a session when its connection drops, and most have a timeout for when they do not. To ask the browser
-itself to exit rather than relying on that, use `#close`, which sends the CDP `Browser.close` command:
+`#quit` closes the connection and nothing more, the same as `#disconnect`. Whether the remote browser then shuts down
+is up to that service — most reclaim a session when its connection drops, and most have a timeout for when they do
+not. To ask the browser itself to exit rather than relying on that, use `#shutdown`, which sends the CDP
+`Browser.close` command before disconnecting:
 
 ```ruby
-browser.close
-browser.quit
+browser.shutdown
 ```
 
 ### Diagnosing

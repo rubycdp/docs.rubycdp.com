@@ -4,7 +4,7 @@ sidebar_position: 11
 
 # Cookies
 
-Cookies belong to a [context](https://github.com/rubycdp/ferrum#contexts), and every page in it shares them.
+Cookies belong to a [context](/docs/ferrum/introduction#thread-safety), and every page in it shares them.
 `context.cookies` has all of them, whatever their domain. `browser.cookies` is the cookies of the default context.
 `page.cookies` narrows them down to what the page sees: the cookies sent to its URL and the URLs of its frames.
 
@@ -26,11 +26,6 @@ All cookies in the context. Cookies are `Enumerable`, so `to_a`, `select`, `map`
 browser.cookies.to_a # => [#<Ferrum::Cookies::Cookie:0x0000558624b37a40 @attributes={"name"=>"NID", "value"=>"...", "domain"=>".google.com", "path"=>"/", "expires"=>1583211046.575681, "size"=>178, "httpOnly"=>true, "secure"=>false, "session"=>false}>]
 browser.cookies.select { |cookie| cookie.domain == ".google.com" }
 ```
-
-#### all : `Hash<String, Cookie>`
-
-Deprecated, will be removed in 0.22. Cookies keyed by name, so of the cookies sharing a name only one is kept. Use
-`to_a`, or `map(&:name)` for the names.
 
 #### \[\](name, domain: `String`, path: `String`) : `Cookie` | `nil`
 
@@ -119,7 +114,7 @@ browser.cookies.load
 #### each(urls: `Array<String>`) : `Enumerator<Cookie>`
 
 The cookies sent to the page's URL and the URLs of its frames, or to the given URLs. Nothing before the page has
-loaded a URL. `all` is deprecated here too.
+loaded a URL.
 
 ```ruby
 page.cookies.map(&:name) # => ["session"]

@@ -13,6 +13,8 @@ Evaluate JavaScript and return the result, converted to Ruby.
 * args positional arguments, a declaration's parameters or `arguments[0]` and up. Can't be mixed with named ones
 * timeout `Numeric` seconds to wait for the script and any promise it returns, defaults to the page timeout. Raises
   `Ferrum::ScriptTimeoutError` when exceeded, which inherits from `Ferrum::TimeoutError`
+  If the page navigates while the script awaits, `Ferrum::ExecutionContextDestroyedError` is raised and the script
+  isn't run again
 * named named arguments, which become the parameters of a script that isn't a declaration. A `Ferrum::Node` arrives
   as the live element, but can't be put inside an Array or Hash. `timeout` can't be a parameter name
 
@@ -37,11 +39,13 @@ enclosing object, e.g. `a.self = a`, becomes `Ferrum::CyclicObject`.
 #### evaluate_handle(expression, \*args, timeout: nil, \*\*named) : `Ferrum::RemoteObject`
 
 Same as `evaluate`, but keeps the value in the browser and returns a reference you can pass back in as an argument.
-Call `#value` to convert it to Ruby, and `#release` to free it.
+Call `#value` to convert it to Ruby, and `#release` to free it. It also has `evaluate`, `evaluate_handle` and
+`execute` with `this` bound to the value, like `Ferrum::Node` below.
 
 ```ruby
 list = page.evaluate_handle("document.querySelectorAll('li')")
 page.evaluate("Array.from(nodes).map(n => n.textContent)", nodes: list)
+list.evaluate("this.length") # => 3
 ```
 
 #### execute(expression, \*args, timeout: nil, \*\*named)
@@ -84,7 +88,7 @@ suite on 0.20 with `FERRUM_JS_API=new`, which behaves like 0.21. These scripts b
 #### evaluate_on_new_document(source, \*\*options) : `String`
 
 Runs JavaScript in every new document of the page and its in-process frames, before the document's own scripts.
-Returns the script identifier. For every page and iframe of the browser, use `add_extension`.
+Returns the script identifier. For every page and iframe of the browser, use `add_init_script`.
 
 * source `String` should be valid JavaScript
 * options `Hash`
@@ -125,16 +129,18 @@ Stops running a script added with `evaluate_on_new_document` in new documents.
 page.remove_script_on_new_document(id)
 ```
 
-#### add_extension(extension)
+#### add_init_script(script)
 
-Adds an extension, see the `:extensions` option. It runs in every page and iframe, popups and out-of-process iframes
-included, attached after the call, before their own scripts. Pages already open keep the extensions they had.
+Adds an init script, see the `:init_scripts` option. It runs in every page and iframe, popups and out-of-process
+iframes included, attached after the call, before their own scripts. Pages already open keep the scripts they had.
+`browser.init_scripts` returns the source of every init script. `add_extension` and `extensions` are deprecated
+aliases.
 
-* extension `String | Hash` a path to a JS file or `{ source: "..." }`
+* script `String | Hash` a path to a JS file or `{ source: "..." }`
 
 ```ruby
-browser.add_extension("/path/to/stub.js")
-browser.add_extension(source: "window.secret = 'top'")
+browser.add_init_script("/path/to/stub.js")
+browser.add_init_script(source: "window.secret = 'top'")
 ```
 
 #### add_script_tag(\*\*options) : `Boolean`

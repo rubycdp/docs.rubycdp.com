@@ -65,18 +65,24 @@ page.network.wait_idle!(connections: 1)
 
 Whether no more than `connections` requests are still pending.
 
-#### clear(type)
+#### clear_traffic
 
-Clear page's cache or collected traffic.
-
-* type `Symbol` it is either `:traffic` or `:cache`
+Forgets the collected traffic, including the main frame's `request` and `response`.
 
 ```ruby
-traffic = page.network.traffic # => []
 page.go_to("https://github.com/")
-traffic.size # => 51
-page.network.clear(:traffic)
-traffic.size # => 0
+page.network.traffic.size # => 51
+page.network.clear_traffic
+page.network.traffic.size # => 0
+page.network.response # => nil
+```
+
+#### clear_cache
+
+Clears the browser's HTTP cache, for every page, not only this one.
+
+```ruby
+page.network.clear_cache
 ```
 
 #### on(name, &block) : `Integer`
@@ -84,12 +90,12 @@ traffic.size # => 0
 Subscribes to a CDP event, or to one of the following pseudo-events. Returns a
 subscription id you can pass to `off` to unsubscribe.
 
-* `:request` an intercepted request, see `intercept` below. Requires `network.intercept` to be set up first.
+* `:request` an intercepted request, see `intercept` below. The first callback turns request interception on.
   Callbacks run in the order they were added and the rest are skipped once one handles the request.
 * `:response` a request's response once it's fully loaded, yielded as a `Network::Exchange`, see below. Works
   without `intercept`.
-* `:auth` a proxy/basic auth challenge, see `authorize` below. Requires `network.intercept` to be set up first.
-  Works like `:request`, an unhandled challenge gets Chrome's default response.
+* `:auth` a proxy/basic auth challenge, see `authorize` below. Works like `:request`, an unhandled challenge gets
+  Chrome's default response.
 * `:dialog` a JS dialog (`alert`/`confirm`/`prompt`), see [Dialogs](./16-dialogs.md).
 * anything else is passed straight through as a raw CDP event name, e.g. `page.on("Page.frameNavigated") { |params| ... }`.
 
@@ -127,13 +133,10 @@ page.off(:response, id)
 
 #### intercept(\*\*options)
 
-Set request interception for given options. This method is only sets request
-interception, you should use `on` callback to catch requests and abort or
-continue them.
-
-`on(:request)` callbacks run in the order they were added and receive only the request. The first one that continues,
-responds to or aborts it handles it and the rest are skipped, so a callback that doesn't care about a request just
-returns. A request no callback handled is continued.
+`page.on(:request)` intercepts requests by itself, the first callback turns interception on for every request.
+Callbacks run in the order they were added and receive only the request. The first one that continues, responds to
+or aborts it handles it and the rest are skipped, so a callback that doesn't care about a request just returns. A
+request no callback handled is continued, also once the last callback is removed.
 
 ```ruby
 page.on(:request) { |request| request.abort if request.match?(/ads/) }
@@ -142,21 +145,22 @@ page.on(:request) { |request| request.respond(body: "stub") if request.match?(/a
 
 `request.handled?` tells whether it was already handled.
 
+Call `intercept` to pause only some requests, the others go through without reaching the callbacks, `authorize`,
+`blacklist` and `whitelist` included. Each call replaces the previous options.
+
 * options `Hash`
-    * :pattern `String` \* by default
+    * :pattern `String` wildcard URL pattern, `*` by default
     * :resource_type `Symbol` one of the [resource types](https://chromedevtools.github.io/devtools-protocol/tot/Network#type-ResourceType)
+    * :request_stage `Symbol` `:Request` to pause before the request is sent, `:Response` once its headers arrive
+    * :handle_auth_requests `Boolean` whether to pause on auth challenges too, `true` by default
 
 ```ruby
-browser = Ferrum::Browser.new
-page = browser.create_page
-page.network.intercept
+page.network.intercept(resource_type: :Document)
 page.on(:request) do |request|
   if request.match?(/bla-bla/)
     request.abort
   elsif request.match?(/lorem/)
     request.respond(body: "Lorem ipsum")
-  else
-    request.continue
   end
 end
 page.go_to("https://google.com")
@@ -164,46 +168,29 @@ page.go_to("https://google.com")
 
 #### authorize(\*\*options, &block)
 
-If site or proxy uses authorization you can provide credentials using this method.
+If site or proxy uses authorization you can provide credentials using this method. It answers the auth challenges
+of the given type for the requests `intercept` lets through, every request by default.
 
 * options `Hash`
     * :type `Symbol` `:server` | `:proxy` site or proxy authorization
     * :user `String`
     * :password `String`
-* &block accepts authenticated request, which you must subsequently allow or deny, if you don't
-  care about unwanted requests just call `request.continue`.
+* &block optional, added as an `on(:request)` callback
 
 ```ruby
-page.network.authorize(user: "login", password: "pass") { |req| req.continue }
+page.network.authorize(user: "login", password: "pass")
 page.go_to("http://example.com/authenticated")
 puts page.network.status # => 200
 puts page.html # => Welcome, authenticated client
 ```
 
-Since Chrome implements authorize using request interception you must continue or abort authorized requests. If you
-already have code that uses interception you can use `authorize` without block, but if not you are obliged to pass
-block, so this is version doesn't pass block and can work just fine:
+It works along with your own `on(:request)` callbacks, requests none of them handles are continued:
 
 ```ruby
-browser = Ferrum::Browser.new
-page = browser.create_page
-page.network.intercept
-page.on(:request) do |request|
-  if request.resource_type == "Image"
-    request.abort
-  else
-    request.continue
-  end
-end
-
+page.on(:request) { |request| request.abort if request.resource_type == "Image" }
 page.network.authorize(user: "login", password: "pass", type: :proxy)
-
 page.go_to("https://google.com")
 ```
-
-You used to call `authorize` method without block, but since it's implemented using request interception there could be
-a collision with another part of your code that also uses request interception, so that authorize allows the request
-while your code denies but it's too late. The block is mandatory now.
 
 #### throttle(\*\*options)
 
@@ -237,8 +224,6 @@ page.network.offline = false
 
 Overrides the user agent, the accept language, the platform and the client hints the page reports, in the request
 headers and in `navigator`. The options you don't pass keep their previous values, `nil` brings one back to the browser's default.
-Setting `User-Agent` or `Accept-Language` with [headers](https://github.com/rubycdp/ferrum#headers) goes through
-here too, the last one set wins. That is deprecated and stops in 0.22.
 
 * options `Hash`
     * :user_agent `String` the `User-Agent` header and `navigator.userAgent`
@@ -268,8 +253,11 @@ Once every option is back to `nil` the override is removed and Chrome sends its 
 
 #### cache=(enabled)
 
-Turns the browser cache on or off for the page's requests.
+Turns the browser cache on or off for the page's requests. `response.from_disk_cache?` tells whether a response came
+from the cache:
 
 ```ruby
 page.network.cache = false
+page.go_to("https://github.com/")
+page.network.response.from_disk_cache? # => false
 ```

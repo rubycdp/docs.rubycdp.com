@@ -15,14 +15,15 @@ Ferrum::Browser.new(options)
     * `:incognito` (Boolean) - Create an incognito profile for the browser startup window, `true` by default.
     * `:dockerize` (Boolean) - Provide CLI flags to the browser to run it in a container, `false` by default.
     * `:xvfb` (Boolean) - Run browser in a virtual framebuffer, `false` by default.
-    * `:flatten` (Boolean) - Use one websocket connection to the browser and all the pages in flatten mode,
-      `true` by default. When set to `false`, each page/target opens its own dedicated websocket connection instead
-      of sharing the browser's connection. Passing `false` is deprecated, the option will be removed in 0.22.
-    * `:window_size` (Array) - The dimensions of the browser window in which to
-      test, expressed as a 2-element array, e.g. [1024, 768]. Default: [1024, 768]
-    * `:extensions` (Array[String | Hash]) - An array of paths to files or JS
-      source code to run in every page and iframe before it loads, e.g.:
-      `["/path/to/script.js", { source: "window.secret = 'top'" }]`. Files are read in `Browser.new`.
+    * `:window_size` (Array) - The size of the browser window, `[width, height]`, `[1024, 768]` by default. It's
+      the outer window, so the viewport is smaller by Chrome's toolbars: `[1024, 681]` headless with the default
+      size. Use `page.resize(width:, height:)` to get an exact viewport. With `:xvfb` it's the virtual
+      screen size too. Only applies to a Chrome that Ferrum starts, for a remote one see
+      [Docker](/docs/ferrum/docker#options-per-connection).
+    * `:init_scripts` (Array[String | Hash]) - Paths to JS files or JS source code to run in every page and iframe
+      before their own scripts, e.g. `["/path/to/script.js", { source: "window.secret = 'top'" }]`. Files are read in
+      `Browser.new`. See `add_init_script` in [JavaScript](/docs/ferrum/javascript).
+    * `:extensions` - Deprecated, use `:init_scripts`.
     * `:logger` (Object responding to `puts`, or a `Logger`) - When present, debug output is
       written to it, see [Logging](#logging).
     * `:slowmo` (Integer | Float) - Set a delay in seconds to wait before sending command.
@@ -32,11 +33,6 @@ Ferrum::Browser.new(options)
       commands, like `evaluate` or `at_css`, waits for the browser's answer. A call that runs out raises
       `Ferrum::TimeoutError`. Pass `timeout:` to `go_to`, `refresh` or `await_navigation` to change it for one
       call, or wrap calls in `Ferrum::Deadline.within` to bound them together, see [Timeouts](#timeouts).
-    * `:js_errors` (Boolean) - Deprecated, will be removed in 0.22. When true, JavaScript errors get re-raised in
-      Ruby. Uncaught exceptions are in the [console](/docs/ferrum/javascript#console), use
-      `page.console.select { |m| m.source == :exception }` or `page.on(:console)` instead.
-    * `:pending_connection_errors` (Boolean) - Deprecated, will be removed in 0.22. Use `page.go_to!(url)` to raise
-      when the page doesn't load in time.
     * `:browser_path` (String) - Path to Chrome binary, or to an Opera or Edge one, you can also set ENV
       variable as `BROWSER_PATH=some/path/chrome bundle exec rspec`.
     * `:browser_options` (Hash) - Additional command line options,
@@ -59,8 +55,13 @@ Ferrum::Browser.new(options)
     * `:ws_max_receive_size` (Integer) - How big messages to accept from Chrome
       over the web socket, in bytes. Defaults to 64MB. Incoming messages larger
       than this will cause a `Ferrum::DeadBrowserError`.
-    * `:proxy` (Hash) - Specify proxy settings, [read more](https://github.com/rubycdp/ferrum#proxy)
-    * `:save_path` (String) - Path to save attachments with [Content-Disposition](https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Content-Disposition) header.
+    * `:ssl_context` (OpenSSL::SSL::SSLContext) - TLS settings for connecting to the
+      browser at an `https` `:url` or a `wss` `:ws_url`. By default the certificate and
+      the host name are verified against the system's trusted certificates. Pass a
+      context that trusts your own certificate, or one with `verify_mode`
+      `OpenSSL::SSL::VERIFY_NONE` to skip verification.
+    * `:proxy` (Hash) - Specify proxy settings, [read more](/docs/ferrum/proxy)
+    * `:save_path` (String) - Where every context saves downloaded files, see [Downloads](/docs/ferrum/downloads).
     * `:env` (Hash) - Environment variables you'd like to pass through to the process
 
 ## Logging
@@ -82,8 +83,7 @@ FERRUM_LOG=0                         # nothing, even with :logger
 ```
 
 Items with a dot are CDP method patterns, a leading `-` leaves things out and wins over the rest, and a response is
-kept or dropped with the command it answers. Without `FERRUM_LOG`, `:logger` gets everything. `FERRUM_DEBUG` still
-works as `FERRUM_LOG=*`, but is deprecated and will be removed in 0.22.
+kept or dropped with the command it answers. Without `FERRUM_LOG`, `:logger` gets everything.
 
 `FERRUM_LOG_FORMAT` picks how CDP messages look. `json` writes each message as JSON alone, one per line and never
 colored, for tools such as `jq`. `annotated` puts the command id and method in front of each CDP message, one line
