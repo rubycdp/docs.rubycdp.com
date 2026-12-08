@@ -46,15 +46,14 @@ The site is Docusaurus, built from the Markdown in `docs/`. The pages come from 
 tracked as submodules in `projects/`: [ferrum](https://github.com/rubycdp/ferrum),
 [cuprite](https://github.com/rubycdp/cuprite) and [vessel](https://github.com/rubycdp/vessel).
 
-Docs are published on release, not on every commit to a project's `main`:
+Docs follow releases, not every commit to a project's `main`. `.github/workflows/sync.yml` runs daily:
 
-1. A `v*` tag is pushed in a project repo.
-2. That repo's `.github/workflows/docs.yml` sends a `docs-release` `repository_dispatch` event to this repo, with the
-   project name and tag.
-3. `.github/workflows/sync.yml` here checks out `projects/<name>` at the tag, runs `rake sync_docs`
-   (deletes the project's `docs/<name>/*.md`, then copies `projects/<name>/docs/*.md`), commits
-   `docs(<name>): sync docs for <tag>` to `master` and triggers `deploy.yml`.
-4. `deploy.yml` builds the site and publishes it to GitHub Pages.
+1. For each project it looks up the latest GitHub release.
+2. If the submodule in `projects/<name>` already includes that release, the project is skipped.
+3. Otherwise it checks the submodule out at the release tag and runs `rake sync_docs` (deletes the project's
+   `docs/<name>/*.md`, then copies `projects/<name>/docs/*.md`).
+4. It commits the docs with the submodule bump to `master`, e.g. `docs(ferrum): sync docs for v1.1.0`, and triggers
+   `deploy.yml`, which builds the site and publishes it to GitHub Pages.
 
 If nothing changed, the sync exits without a commit or deploy. Deploy is triggered explicitly because pushes made with
 `GITHUB_TOKEN` don't trigger other workflows.
@@ -64,28 +63,25 @@ If nothing changed, the sync exits without a commit or deploy. Deploy is trigger
 Run it from the Actions tab (Sync docs), or:
 
 ```bash
-gh workflow run sync.yml -f project=ferrum -f tag=v0.20.1
+gh workflow run sync.yml -f project=ferrum               # the latest release
+gh workflow run sync.yml -f project=ferrum -f ref=main   # docs fixes between releases
 ```
 
-The tag must look like `v1.2.3`. It must contain a `docs/` folder, otherwise the project is skipped. To redeploy
-without syncing, run the `Deploy to GitHub Pages` workflow.
+`ref` can be a tag, a branch or a commit. After a sync from `main`, the daily run skips the project until a new
+release is out, then moves it to that release. To redeploy without syncing, run the `Deploy to GitHub Pages` workflow.
 
 ### Adding a project
 
 1. Add the submodule and a `projects` entry in the `Rakefile`.
-2. Add the project to the allowlist and choices in `.github/workflows/sync.yml`.
-3. Copy `.github/workflows/docs.yml` from another project, change the `project` value and add the
-   `DOCS_DISPATCH_TOKEN` secret.
+2. Add the project to `PROJECTS` and the choices in `.github/workflows/sync.yml`.
 
 ### Reminders
 
-- **Token expiry.** The project repos authenticate with the `DOCS_DISPATCH_TOKEN` secret, a fine-grained PAT with
-  Contents: write on this repo (1 year max). When it expires, the dispatch fails in the project's `Docs` workflow and
-  the site silently stops updating. Create a new PAT, then update the secret in each project repo (or at org level):
-  `gh secret set DOCS_DISPATCH_TOKEN --repo rubycdp/<project>`.
-- **Docs lag releases.** Changes merged to a project's `main` appear only after the next release tag.
-- **No tag, no docs.** A project with docs but no release containing them (vessel before `v0.3.1`) stays at the
-  submodule commit recorded here until it is tagged.
+- **Up to a day of lag.** A release shows up after the next daily run. Run the sync by hand to publish it sooner.
+- **Releases from a stable branch.** If the site was synced from `main` and a patch release is cut from another
+  branch, the daily run moves the docs to that release and drops fixes that exist only on `main`.
+- **No release, no docs.** A project with docs but no release containing them stays at the submodule commit recorded
+  here until it is released or synced by hand.
 - **Don't edit `docs/<project>/*.md` here.** The next sync overwrites it. Fix it in the project repo.
   `_category_.json` files are kept and are edited here.
 - **Default branch is `master`.** The workflows push to and deploy from it.

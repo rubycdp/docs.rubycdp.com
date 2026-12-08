@@ -1,9 +1,8 @@
 name: Sync docs
 
 on:
-  repository_dispatch:
-    types:
-      - docs-release
+  schedule:
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       project:
@@ -14,9 +13,9 @@ on:
           - ferrum
           - cuprite
           - vessel
-      tag:
-        description: Release tag, e.g. v0.17.0
-        required: true
+      ref:
+        description: "Tag, branch or commit to sync (default: the latest release)"
+        required: false
 
 permissions:
   contents: write
@@ -30,15 +29,10 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     env:
-      PROJECT: ${{ github.event.client_payload.project || inputs.project }}
-      TAG: ${{ github.event.client_payload.tag || inputs.tag }}
       GH_TOKEN: ${{ github.token }}
+      PROJECTS: ${{ inputs.project || 'ferrum cuprite vessel' }}
+      INPUT_REF: ${{ inputs.ref }}
     steps:
-      - name: Validate input
-        run: |
-          case "$PROJECT" in ferrum|cuprite|vessel) ;; *) echo "Unknown project: $PROJECT"; exit 1 ;; esac
-          [[ "$TAG" =~ ^v[0-9]+(\.[0-9]+)*$ ]] || { echo "Invalid tag: $TAG"; exit 1; }
-
       - name: Checkout
         uses: actions/checkout@v5
         with:
@@ -49,27 +43,61 @@ jobs:
         with:
           ruby-version: "3.4"
 
-      - name: Check out released docs
+      - name: Check out project docs
+        id: refs
         run: |
           git config --global url."https://github.com/".insteadOf git@github.com:
-          git submodule update --init "projects/$PROJECT"
-          git -C "projects/$PROJECT" fetch --tags origin
-          git -C "projects/$PROJECT" checkout "tags/$TAG"
+          synced=()
+
+          for project in $PROJECTS; do
+            dir="projects/$project"
+            git submodule update --init "$dir"
+            git -C "$dir" fetch --tags --force origin '+refs/heads/*:refs/remotes/origin/*'
+
+            if [ -n "$INPUT_REF" ]; then
+              ref="$INPUT_REF"
+              git -C "$dir" rev-parse --verify --quiet "origin/$ref" > /dev/null && ref="origin/$ref"
+            else
+              if ! ref=$(gh release view --repo "rubycdp/$project" --json tagName --jq .tagName); then
+                echo "$project has no release, skipping."
+                continue
+              fi
+              if git -C "$dir" merge-base --is-ancestor "$ref" HEAD; then
+                echo "$project already includes $ref, skipping."
+                continue
+              fi
+            fi
+
+            git -C "$dir" checkout --detach "$ref"
+            synced+=("$project ${ref#origin/}")
+          done
+
+          if [ ${#synced[@]} -eq 1 ]; then
+            read -r project ref <<< "${synced[0]}"
+            message="docs($project): sync docs for $ref"
+          elif [ ${#synced[@]} -gt 1 ]; then
+            message="docs: sync docs for $(IFS=,; echo "${synced[*]}" | sed 's/,/, /g')"
+          fi
+          echo "message=$message" >> "$GITHUB_OUTPUT"
 
       - name: Sync docs
+        if: steps.refs.outputs.message
         run: rake sync_docs
 
       - name: Commit and push
         id: commit
+        if: steps.refs.outputs.message
+        env:
+          MESSAGE: ${{ steps.refs.outputs.message }}
         run: |
-          git add "projects/$PROJECT" docs
+          git add projects docs
           if git diff --cached --quiet; then
-            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "Docs are up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "docs($PROJECT): sync docs for $TAG"
+          git commit -m "$MESSAGE"
           git push origin HEAD:master
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
