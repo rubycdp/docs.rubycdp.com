@@ -28,6 +28,7 @@ end
 | [`delay`](#delayvalue) | Seconds (or a range) to wait between requests |
 | [`threads`](#threadsmin-1-max-processor_count) | Min and max size of the thread pools |
 | [`network_error_attempts`](#network_error_attemptsvalue) | How many times a request is retried on a network error |
+| [`log_level`](#log_levelvalue) | Level Vessel logs at during the run |
 | [`headers`](/docs/vessel/headers-cookies#headers) | Request headers |
 | [`cookie` / `cookies`](/docs/vessel/headers-cookies#cookies) | Cookies to set before a request |
 | [`allow_cookies`](/docs/vessel/headers-cookies#allow_cookiesvalue) | Whether cookies received from a page are kept for the next requests |
@@ -38,7 +39,8 @@ end
 ## Runtime settings
 
 Every setting can also be passed at runtime to `.run`, which merges it on top of
-the class-level ones. Use the keys of the `settings` hash:
+a copy of the class-level ones for that run, the class is left unchanged. Use the
+keys of the `settings` hash:
 
 ```ruby
 QuotesToScrapeCom.run(delay: 2, max_threads: 1)
@@ -47,9 +49,11 @@ QuotesToScrapeCom.run(driver_options: { headless: false })
 
 Available keys are `domain`, `start_urls`, `driver_name`, `driver_options`,
 `delay`, `min_threads`, `max_threads`, `network_error_attempts`, `headers`,
-`cookies`, `allow_cookies`, `middleware`, `proxy`, `blacklist` and `whitelist`.
+`cookies`, `allow_cookies`, `middleware`, `proxy`, `blacklist`, `whitelist` and
+`log_level`.
 
-Settings are also available as `settings` inside a crawler and a middleware.
+Settings are also available as `settings` inside a crawler and a middleware, they
+hold the settings of the current run.
 
 #### domain(value)
 
@@ -127,6 +131,18 @@ end
 ```
 
 How many times a url is retried when the driver raises a network error, e.g. a
-timeout, a socket error or a bad status. The browser is restarted between the
-attempts. Defaults to `5`. When the attempts are exhausted the error is passed
+timeout, a socket error or a bad status. Every attempt loads the url in a new
+page. Defaults to `5`. When the attempts are exhausted the error is passed
 to the [`on_error`](/docs/vessel/callbacks#on_errorrequest-error) callback.
+
+#### log_level(value)
+
+```ruby
+class MyScraper < Vessel::Cargo
+  log_level :debug
+end
+```
+
+The level Vessel logs at during the run: `:debug`, `:info`, `:warn` or `:error`.
+Defaults to `:info`, `VESSEL_LOG_LEVEL` and `--log-level` take precedence over it,
+see [logging](/docs/vessel/logging).
